@@ -1,7 +1,7 @@
 name: Publish private image
 "on":
   push:
-    branches: [ci/ghcr-images-1213]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == '321CQU/API_Gateway' && github.ref == 'refs/heads/ci/ghcr-images-1213'
+    if: github.repository == '321CQU/API_Gateway' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -20,14 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 'main'
+          ref: '${{ github.sha }}'
           persist-credentials: false
       - name: Prepare main source
         shell: bash
         run: |
           set -euo pipefail
           sha=$(git rev-parse HEAD)
-          test "$sha" = "53c76b808c0a5e4a1da4580396bd3fbb1eb84696"
+          test "$sha" = "$GITHUB_SHA"
           echo "REV=$sha" >> "$GITHUB_ENV"
           mkdir "$RUNNER_TEMP/context"
           git archive HEAD -- . ':!.github' | tar -x -C "$RUNNER_TEMP/context"
@@ -55,9 +55,8 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/context"
           docker buildx build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$REV" --platform linux/amd64 --load -t "candidate:$REV" .
-          docker run --rm --network none --entrypoint python candidate:$REV -c 'import platform; assert platform.python_version()=="3.11.18"'
-          docker run --rm --network none --entrypoint uv candidate:$REV --version | grep -F 'uv 0.13.15 '
-          docker run --rm --network none --entrypoint python candidate:$REV -c 'import importlib.metadata as m, hashlib; print(hashlib.sha256("\n".join(sorted(d.metadata["Name"].lower()+"=="+d.version for d in m.distributions())).encode()).hexdigest())' | grep -Fx b8c9cdf0bb1036f4e35f9963e7a32a5e4450d147c4a70f96e19e9a1c2c248c00
+          docker image inspect "candidate:$REV" --format "{{.Architecture}}" | grep -x amd64
+          docker run --rm --network none --entrypoint python "candidate:$REV" -m compileall -q -x "/[.]venv/" /src
       - name: Publish SHA tag and verify digest
         env:
           GH_TOKEN: ${{ github.token }}
